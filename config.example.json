@@ -1,0 +1,27 @@
+{
+  "listen": {
+    "host": "0.0.0.0",
+    "port": 8080
+  },
+  "read_from_start": false,
+  "dedupe_seconds": 15,
+  "geo_cache_file": "geo_cache.json",
+  "allow_dynamic_honeypots": true,
+  "honeypot_ips_file": "ips.txt",
+  "loki": {
+    "enabled": true,
+    "push_url": "https://ingest:grafana123@cti.silaseacret.com/loki/api/v1/push",
+    "query": "{job=\"cowrie\"}",
+    "poll_interval_seconds": 3,
+    "query_limit": 200,
+    "lookback_seconds": 30,
+    "timeout_seconds": 15
+  },
+  "event_filters": [
+    "cowrie.session.connect",
+    "cowrie.login.failed",
+    "cowrie.login.success",
+    "cowrie.session.file_download"
+  ],
+  "honeypots": []
+}

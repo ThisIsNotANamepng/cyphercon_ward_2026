@@ -1,0 +1,178 @@
+{
+  "139.162.172.80": {
+    "city": "Frankfurt am Main",
+    "country": "Germany",
+    "label": "Frankfurt am Main, Hesse, Germany",
+    "latitude": 50.1169,
+    "longitude": 8.6837,
+    "region": "Hesse"
+  },
+  "172.104.172.110": {
+    "city": "Singapore",
+    "country": "Singapore",
+    "label": "Singapore, North West, Singapore",
+    "latitude": 1.35208,
+    "longitude": 103.82,
+    "region": "North West"
+  },
+  "172.105.42.70": {
+    "city": "Mumbai",
+    "country": "India",
+    "label": "Mumbai, Maharashtra, India",
+    "latitude": 19.0748,
+    "longitude": 72.8856,
+    "region": "Maharashtra"
+  },
+  "172.232.251.172": {
+    "city": "Jakarta",
+    "country": "Indonesia",
+    "label": "Jakarta, Jakarta, Indonesia",
+    "latitude": -6.2114,
+    "longitude": 106.8446,
+    "region": "Jakarta"
+  },
+  "172.233.19.76": {
+    "city": "S\u00e3o Paulo",
+    "country": "Brazil",
+    "label": "S\u00e3o Paulo, S\u00e3o Paulo, Brazil",
+    "latitude": -23.5475,
+    "longitude": -46.6361,
+    "region": "S\u00e3o Paulo"
+  },
+  "172.233.90.207": {
+    "city": "Osaka",
+    "country": "Japan",
+    "label": "Osaka, Osaka, Japan",
+    "latitude": 34.693,
+    "longitude": 135.5005,
+    "region": "Osaka"
+  },
+  "172.234.233.34": {
+    "city": "Tukwila",
+    "country": "United States",
+    "label": "Tukwila, Washington, United States",
+    "latitude": 47.4775,
+    "longitude": -122.2589,
+    "region": "Washington"
+  },
+  "172.235.18.142": {
+    "city": "Chennai",
+    "country": "India",
+    "label": "Chennai, Tamil Nadu, India",
+    "latitude": 13.0895,
+    "longitude": 80.2739,
+    "region": "Tamil Nadu"
+  },
+  "172.235.191.208": {
+    "city": "Amsterdam",
+    "country": "Netherlands",
+    "label": "Amsterdam, North Holland, Netherlands",
+    "latitude": 52.3759,
+    "longitude": 4.8975,
+    "region": "North Holland"
+  },
+  "172.236.193.46": {
+    "city": "Frankfurt am Main",
+    "country": "Germany",
+    "label": "Frankfurt am Main, Hesse, Germany",
+    "latitude": 50.1169,
+    "longitude": 8.6837,
+    "region": "Hesse"
+  },
+  "172.236.28.215": {
+    "city": "London",
+    "country": "United Kingdom",
+    "label": "London, England, United Kingdom",
+    "latitude": 51.5081,
+    "longitude": -0.1278,
+    "region": "England"
+  },
+  "172.238.20.100": {
+    "city": "Tokyo",
+    "country": "Japan",
+    "label": "Tokyo, Tokyo, Japan",
+    "latitude": 35.6893,
+    "longitude": 139.6899,
+    "region": "Tokyo"
+  },
+  "172.238.214.99": {
+    "city": "Miami",
+    "country": "United States",
+    "label": "Miami, Florida, United States",
+    "latitude": 25.7701,
+    "longitude": -80.1928,
+    "region": "Florida"
+  },
+  "172.238.224.28": {
+    "city": "Milan",
+    "country": "Italy",
+    "label": "Milan, Lombardy, Italy",
+    "latitude": 45.4722,
+    "longitude": 9.1922,
+    "region": "Lombardy"
+  },
+  "172.238.242.35": {
+    "city": "Stockholm",
+    "country": "Sweden",
+    "label": "Stockholm, Stockholm County, Sweden",
+    "latitude": 59.3287,
+    "longitude": 18.0717,
+    "region": "Stockholm County"
+  },
+  "172.239.11.184": {
+    "city": "Paris",
+    "country": "France",
+    "label": "Paris, \u00cele-de-France, France",
+    "latitude": 48.8558,
+    "longitude": 2.3494,
+    "region": "\u00cele-de-France"
+  },
+  "192.46.222.149": {
+    "city": "Toronto",
+    "country": "Canada",
+    "label": "Toronto, Ontario, Canada",
+    "latitude": 43.6547,
+    "longitude": -79.3623,
+    "region": "Ontario"
+  },
+  "194.195.251.40": {
+    "city": "Sydney",
+    "country": "Australia",
+    "label": "Sydney, New South Wales, Australia",
+    "latitude": -33.8672,
+    "longitude": 151.1997,
+    "region": "New South Wales"
+  },
+  "45.33.72.101": {
+    "city": "Cedar Knolls",
+    "country": "United States",
+    "label": "Cedar Knolls, New Jersey, United States",
+    "latitude": 40.8229,
+    "longitude": -74.4592,
+    "region": "New Jersey"
+  },
+  "45.79.252.129": {
+    "city": "Atlanta",
+    "country": "United States",
+    "label": "Atlanta, Georgia, United States",
+    "latitude": 33.7485,
+    "longitude": -84.3871,
+    "region": "Georgia"
+  },
+  "72.14.186.85": {
+    "city": "Richardson",
+    "country": "United States",
+    "label": "Richardson, Texas, United States",
+    "latitude": 32.9473,
+    "longitude": -96.7028,
+    "region": "Texas"
+  },
+  "8.8.8.8": {
+    "city": "Ashburn",
+    "country": "United States",
+    "label": "Ashburn, Virginia, United States",
+    "latitude": 39.03,
+    "longitude": -77.5,
+    "region": "Virginia"
+  }
+}
