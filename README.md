@@ -44,6 +44,26 @@ Check back on this - https://darkforums.su/Thread-WillowTheFox-Transgender-Twitt
 
 ## Honeypots
 
+### Live Cowrie attack map
+
+The dashboard reads live Cowrie events from Loki and renders source-to-destination attack lines on a map.
+
+Current working access path:
+
+```bash
+ssh -L 3101:localhost:3100 root@cti.silaseacret.com
+python main.py --config config.example.json --port 5003
+```
+
+Notes:
+
+- `config.example.json` is set to query Loki through `http://127.0.0.1:3101/loki/api/v1/query_range`.
+- Honeypot destinations are preloaded from `ips.txt`.
+- If a Cowrie event does not include `dst_ip`, the app falls back to matching labels like `node-02` or `cowrie-node-02` to `honeypot-02` in the IP inventory.
+- Attack lines now fade out over a few seconds instead of disappearing abruptly.
+- The sample config is tuned for higher event throughput with a faster Loki poll interval, larger batch size, and much lower dedupe window.
+- The sample config now uses an empty `event_filters` list and `dedupe_seconds: 0`, which means every Cowrie event type is eligible to be rendered.
+
 ## Analytic Methodologies
 
 - [Handout](Analytic_Methodology_Handout.pdf)

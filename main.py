@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 import json
 import queue
+import re
 import threading
 import time
 from collections import deque
@@ -33,252 +34,234 @@ HTML_PAGE = """<!DOCTYPE html>
 		crossorigin=""
 	>
 	<style>
+		@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap');
+
 		:root {
-			color-scheme: light;
-			--bg: #08141b;
-			--panel: rgba(8, 20, 27, 0.84);
-			--panel-border: rgba(166, 197, 213, 0.24);
-			--text: #ecf7ff;
-			--muted: #a4c2d2;
+			color-scheme: dark;
+			--bg: #060d13;
+			--panel: rgba(10, 22, 32, 0.88);
+			--panel-border: rgba(100, 180, 255, 0.12);
+			--panel-glow: rgba(100, 180, 255, 0.04);
+			--text: #e8f4ff;
+			--muted: #7a9bb5;
 			--accent: #f4b860;
-			--danger: #ff6b57;
-			--success: #49c97d;
+			--danger: #ff5c46;
+			--danger-soft: rgba(255, 92, 70, 0.15);
+			--success: #3dd68c;
+			--success-soft: rgba(61, 214, 140, 0.12);
+			--cyan: #4ad8e0;
+			--line-color: #ff5c46;
 		}
 
-		* {
-			box-sizing: border-box;
-		}
+		* { box-sizing: border-box; margin: 0; padding: 0; }
 
 		body {
-			margin: 0;
-			font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
-			background:
-				radial-gradient(circle at top left, rgba(244, 184, 96, 0.16), transparent 24%),
-				radial-gradient(circle at 80% 20%, rgba(104, 212, 255, 0.14), transparent 20%),
-				linear-gradient(180deg, #0f2430 0%, #08141b 100%);
+			font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+			background: var(--bg);
 			color: var(--text);
-			min-height: 100vh;
+			overflow: hidden;
 		}
 
-		#map {
-			height: 100vh;
-			width: 100vw;
-		}
+		#map { height: 100vh; width: 100vw; }
+		.leaflet-container { background: #060d13 !important; }
+		.leaflet-tile-pane { filter: saturate(0.35) brightness(0.9) contrast(1.05); }
 
+		/* ── Panels ── */
 		.panel {
 			position: fixed;
 			z-index: 1000;
-			backdrop-filter: blur(16px);
+			backdrop-filter: blur(20px) saturate(1.4);
+			-webkit-backdrop-filter: blur(20px) saturate(1.4);
 			background: var(--panel);
 			border: 1px solid var(--panel-border);
-			border-radius: 18px;
-			box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
-		}
-
-		.title-panel {
-			top: 18px;
-			left: 18px;
-			padding: 16px 18px;
-			width: min(420px, calc(100vw - 36px));
-		}
-
-		.feed-panel {
-			right: 18px;
-			bottom: 18px;
-			width: min(420px, calc(100vw - 36px));
-			max-height: min(42vh, 460px);
+			border-radius: 14px;
+			box-shadow: 0 4px 30px rgba(0,0,0,0.4), inset 0 1px 0 var(--panel-glow);
 			overflow: hidden;
-			display: flex;
-			flex-direction: column;
 		}
 
-		.eyebrow {
-			font-size: 11px;
-			text-transform: uppercase;
-			letter-spacing: 0.18em;
-			color: var(--accent);
-			margin-bottom: 6px;
-		}
-
-		.title-header {
+		.panel-header {
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
-			gap: 12px;
+			cursor: pointer;
+			user-select: none;
+			padding: 14px 16px;
+			border-bottom: 1px solid transparent;
+			transition: border-color 0.2s;
 		}
 
-		h1 {
-			margin: 0;
-			font-size: clamp(24px, 3vw, 34px);
-			line-height: 1.04;
-			font-weight: 700;
+		.panel.collapsed .panel-header { border-bottom-color: transparent; }
+		.panel:not(.collapsed) .panel-header { border-bottom-color: var(--panel-border); }
+
+		.panel-body {
+			overflow: hidden;
+			transition: max-height 0.35s ease, opacity 0.25s ease, padding 0.3s ease;
+			max-height: 600px;
+			opacity: 1;
+			padding: 14px 16px 16px;
 		}
 
-		.subcopy {
-			margin: 10px 0 0;
+		.panel.collapsed .panel-body {
+			max-height: 0;
+			opacity: 0;
+			padding-top: 0;
+			padding-bottom: 0;
+		}
+
+		.collapse-btn {
+			background: none;
+			border: 1px solid var(--panel-border);
+			border-radius: 8px;
 			color: var(--muted);
 			font-size: 14px;
-			line-height: 1.5;
+			width: 28px; height: 28px;
+			display: flex; align-items: center; justify-content: center;
+			cursor: pointer;
+			transition: color 0.2s, border-color 0.2s, transform 0.3s;
+			flex-shrink: 0;
 		}
 
-		.stats {
-			display: grid;
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: 10px;
-			margin-top: 16px;
+		.collapse-btn:hover { color: var(--text); border-color: var(--muted); }
+		.panel.collapsed .collapse-btn { transform: rotate(180deg); }
+
+		/* ── Title Panel ── */
+		.title-panel { top: 16px; left: 16px; width: min(380px, calc(100vw - 32px)); }
+
+		.panel-title-row { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+
+		.eyebrow {
+			font-family: "JetBrains Mono", monospace;
+			font-size: 10px;
+			text-transform: uppercase;
+			letter-spacing: 0.2em;
+			color: var(--accent);
+			margin-bottom: 2px;
 		}
+
+		h1 { font-size: 20px; font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+		.pill {
+			padding: 5px 10px; border-radius: 999px;
+			font-family: "JetBrains Mono", monospace;
+			font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
+			text-transform: uppercase; border: 1px solid transparent; flex-shrink: 0;
+		}
+
+		.online { color: var(--success); background: var(--success-soft); border-color: rgba(61,214,140,0.25); }
+		.offline { color: var(--danger); background: var(--danger-soft); border-color: rgba(255,92,70,0.25); }
+
+		.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 
 		.stat {
-			border: 1px solid rgba(166, 197, 213, 0.16);
-			border-radius: 14px;
-			padding: 10px 12px;
-			background: rgba(255, 255, 255, 0.03);
+			border: 1px solid var(--panel-border); border-radius: 10px;
+			padding: 10px; background: rgba(255,255,255,0.02); text-align: center;
 		}
 
 		.stat-label {
-			font-size: 11px;
-			color: var(--muted);
-			text-transform: uppercase;
-			letter-spacing: 0.12em;
+			font-family: "JetBrains Mono", monospace;
+			font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.14em;
 		}
 
 		.stat-value {
-			margin-top: 6px;
-			font-size: 22px;
-			font-weight: 700;
+			margin-top: 4px;
+			font-family: "JetBrains Mono", monospace;
+			font-size: 22px; font-weight: 700; color: var(--cyan);
 		}
 
-		.pill {
-			padding: 7px 10px;
-			border-radius: 999px;
-			font-size: 12px;
-			font-weight: 700;
-			letter-spacing: 0.08em;
-			text-transform: uppercase;
-			border: 1px solid rgba(255, 255, 255, 0.08);
-		}
-
-		.online {
-			color: var(--success);
-			background: rgba(73, 201, 125, 0.14);
-		}
-
-		.offline {
-			color: var(--danger);
-			background: rgba(255, 107, 87, 0.14);
-		}
+		/* ── Feed Panel ── */
+		.feed-panel { left: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); }
+		.feed-panel .panel-body { padding: 0; max-height: min(36vh, 380px); }
+		.feed-panel.collapsed .panel-body { max-height: 0; }
 
 		#feed {
-			list-style: none;
-			padding: 0 16px 16px;
-			margin: 0;
-			overflow: auto;
-			display: flex;
-			flex-direction: column-reverse;
-			gap: 10px;
+			list-style: none; padding: 8px 12px 12px; margin: 0;
+			overflow-y: auto; max-height: min(36vh, 380px);
+			display: flex; flex-direction: column; gap: 6px;
 		}
 
-		.feed-title {
-			padding: 16px 16px 12px;
-			font-weight: 700;
-			font-size: 15px;
-		}
+		#feed::-webkit-scrollbar { width: 4px; }
+		#feed::-webkit-scrollbar-track { background: transparent; }
+		#feed::-webkit-scrollbar-thumb { background: rgba(100,180,255,0.15); border-radius: 4px; }
 
 		.feed-item {
-			border: 1px solid rgba(166, 197, 213, 0.12);
-			border-radius: 14px;
-			padding: 12px;
-			background: rgba(255, 255, 255, 0.03);
-			animation: rise-in 320ms ease;
+			border: 1px solid rgba(100,180,255,0.08); border-radius: 8px;
+			padding: 8px 10px; background: rgba(255,255,255,0.02);
+			animation: slide-in 0.25s ease; font-size: 12px; line-height: 1.4;
 		}
 
 		.feed-top {
-			display: flex;
-			justify-content: space-between;
-			gap: 12px;
-			margin-bottom: 6px;
-			font-size: 12px;
-			color: var(--muted);
+			display: flex; justify-content: space-between; gap: 8px; margin-bottom: 3px;
+			font-family: "JetBrains Mono", monospace; font-size: 10px; color: var(--muted);
 		}
 
-		.feed-main {
-			font-size: 14px;
-			line-height: 1.45;
+		.feed-main { color: var(--text); }
+		.feed-main strong { color: var(--cyan); font-weight: 600; }
+		.feed-arrow { color: var(--danger); margin: 0 2px; }
+
+		/* ── Buffer indicator ── */
+		.buffer-bar {
+			position: fixed; bottom: 0; left: 0; right: 0; height: 3px; z-index: 999;
+			background: rgba(255,255,255,0.04);
 		}
 
-		.feed-main strong {
-			color: var(--text);
+		.buffer-fill {
+			height: 100%;
+			background: linear-gradient(90deg, var(--cyan), var(--accent));
+			width: 0%; transition: width 0.3s linear;
 		}
 
-		.leaflet-container {
-			background: #071118;
-		}
-
-		@keyframes rise-in {
-			from {
-				transform: translateY(8px);
-				opacity: 0;
-			}
-			to {
-				transform: translateY(0);
-				opacity: 1;
-			}
+		@keyframes slide-in {
+			from { transform: translateY(-6px); opacity: 0; }
+			to { transform: translateY(0); opacity: 1; }
 		}
 
 		@media (max-width: 720px) {
-			.title-panel,
-			.feed-panel {
-				width: calc(100vw - 24px);
-			}
-
-			.title-panel {
-				top: 12px;
-				left: 12px;
-			}
-
-			.feed-panel {
-				right: 12px;
-				bottom: 12px;
-			}
-
-			.stats {
-				grid-template-columns: repeat(2, minmax(0, 1fr));
-			}
+			.title-panel, .feed-panel { width: calc(100vw - 24px); left: 12px; }
+			.title-panel { top: 12px; }
+			.feed-panel { bottom: 12px; }
+			.stats { grid-template-columns: repeat(2, 1fr); }
 		}
 	</style>
 </head>
 <body>
 	<div id="map"></div>
 
-	<section class="panel title-panel">
-		<div class="eyebrow">Cyphercon CTI Ward</div>
-		<div class="title-header">
-			<div>
-				<h1>Live Cowrie Attack Map</h1>
+	<section class="panel title-panel" id="title-panel">
+		<div class="panel-header" onclick="togglePanel('title-panel')">
+			<div class="panel-title-row">
+				<div>
+					<div class="eyebrow">Cyphercon CTI Ward</div>
+					<h1>Live Attack Map</h1>
+				</div>
+				<div id="status-pill" class="pill offline">Connecting</div>
 			</div>
-			<div id="status-pill" class="pill offline">Connecting</div>
+			<button class="collapse-btn" title="Minimize">&#9650;</button>
 		</div>
-		<p class="subcopy">Cowrie events are read live from Loki and rendered as source-to-destination attack paths across your honeypot fleet.</p>
-		<div class="stats">
-			<div class="stat">
-				<div class="stat-label">Honeypots</div>
-				<div class="stat-value" id="honeypot-count">0</div>
-			</div>
-			<div class="stat">
-				<div class="stat-label">Events Seen</div>
-				<div class="stat-value" id="event-count">0</div>
-			</div>
-			<div class="stat">
-				<div class="stat-label">Lines Active</div>
-				<div class="stat-value" id="line-count">0</div>
+		<div class="panel-body">
+			<div class="stats">
+				<div class="stat">
+					<div class="stat-label">Honeypots</div>
+					<div class="stat-value" id="honeypot-count">0</div>
+				</div>
+				<div class="stat">
+					<div class="stat-label">Events</div>
+					<div class="stat-value" id="event-count">0</div>
+				</div>
 			</div>
 		</div>
 	</section>
 
-	<section class="panel feed-panel">
-		<div class="feed-title">Recent Activity</div>
-		<ol id="feed"></ol>
+	<section class="panel feed-panel" id="feed-panel">
+		<div class="panel-header" onclick="togglePanel('feed-panel')">
+			<span style="font-weight:600; font-size:13px;">Recent Activity</span>
+			<button class="collapse-btn" title="Minimize">&#9650;</button>
+		</div>
+		<div class="panel-body">
+			<ol id="feed"></ol>
+		</div>
 	</section>
+
+	<div class="buffer-bar"><div class="buffer-fill" id="buffer-fill"></div></div>
 
 	<script
 		src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -286,170 +269,216 @@ HTML_PAGE = """<!DOCTYPE html>
 		crossorigin=""
 	></script>
 	<script>
+		/* ── Map ── */
 		const map = L.map("map", {
-			zoomControl: true,
-			preferCanvas: true,
-			worldCopyJump: true,
+			zoomControl: false, preferCanvas: true, worldCopyJump: true,
 		}).setView([22, 0], 2);
 
-		L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-			maxZoom: 18,
-			attribution: "&copy; OpenStreetMap contributors",
+		L.control.zoom({ position: "topright" }).addTo(map);
+
+		L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", {
+			maxZoom: 18, attribution: "&copy; OpenStreetMap &amp; CartoDB", subdomains: "abcd",
 		}).addTo(map);
 
 		const honeypotLayer = L.layerGroup().addTo(map);
 		const attackLayer = L.layerGroup().addTo(map);
 		const honeypotMarkers = new Map();
+
 		const eventCountEl = document.getElementById("event-count");
-		const lineCountEl = document.getElementById("line-count");
 		const honeypotCountEl = document.getElementById("honeypot-count");
 		const feedEl = document.getElementById("feed");
 		const statusPillEl = document.getElementById("status-pill");
+		const bufferFillEl = document.getElementById("buffer-fill");
 
+		const ATTACK_TTL_MS = 6000;
+		const FEED_MAX = 50;
 		let totalEvents = 0;
 		let liveLines = 0;
 
-		function setStatus(state, label) {
-			statusPillEl.textContent = label;
-			statusPillEl.classList.remove("online", "offline");
-			statusPillEl.classList.add(state);
+		/* ── Event buffer / replay ── */
+		const eventBuffer = [];
+		let draining = false;
+
+		function enqueueEvent(ev) {
+			eventBuffer.push(ev);
+			if (!draining) startDrain();
+		}
+
+		function startDrain() {
+			if (draining) return;
+			draining = true;
+			scheduleDrain();
+		}
+
+		function scheduleDrain() {
+			if (eventBuffer.length === 0) { draining = false; bufferFillEl.style.width = "0%"; return; }
+			const count = eventBuffer.length;
+			const spacing = Math.max(40, Math.min(600, 2000 / count));
+			bufferFillEl.style.width = Math.min(100, count * 2) + "%";
+			setTimeout(() => {
+				if (eventBuffer.length === 0) { draining = false; return; }
+				renderAttack(eventBuffer.shift());
+				scheduleDrain();
+			}, spacing);
+		}
+
+		/* ── Panel collapse ── */
+		function togglePanel(id) { document.getElementById(id).classList.toggle("collapsed"); }
+
+		/* ── Helpers ── */
+		function setStatus(s, l) {
+			statusPillEl.textContent = l;
+			statusPillEl.classList.remove("online","offline");
+			statusPillEl.classList.add(s);
 		}
 
 		function updateCounts() {
-			eventCountEl.textContent = String(totalEvents);
-			lineCountEl.textContent = String(liveLines);
+			eventCountEl.textContent = totalEvents.toLocaleString();
 			honeypotCountEl.textContent = String(honeypotMarkers.size);
 		}
 
-		function escapeHtml(value) {
-			return String(value)
-				.replaceAll("&", "&amp;")
-				.replaceAll("<", "&lt;")
-				.replaceAll(">", "&gt;")
-				.replaceAll('"', "&quot;")
-				.replaceAll("'", "&#039;");
-		}
+		function esc(v) { return String(v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;"); }
 
-		function honeypotKey(honeypot) {
-			return honeypot.sensor || honeypot.dest_ip || honeypot.name;
-		}
+		function hKey(h) { return h.sensor || h.dest_ip || h.name; }
 
-		function honeypotPopup(honeypot) {
-			return `<strong>${escapeHtml(honeypot.name)}</strong><br>${escapeHtml(honeypot.dest_ip)}<br>${escapeHtml(honeypot.label || "")}`;
-		}
-
-		function ensureHoneypotMarker(honeypot) {
-			if (!honeypot || honeypot.latitude == null || honeypot.longitude == null) {
-				return;
-			}
-
-			const key = honeypotKey(honeypot);
-			const latLng = [honeypot.latitude, honeypot.longitude];
-			const existing = honeypotMarkers.get(key);
-			if (existing) {
-				existing.setLatLng(latLng);
-				existing.bindPopup(honeypotPopup(honeypot));
-				updateCounts();
-				return;
-			}
-
-			const marker = L.circleMarker(latLng, {
-				radius: 7,
-				weight: 2,
-				color: "#c9f1ff",
-				fillColor: "#68d4ff",
-				fillOpacity: 0.84,
-			});
-			marker.bindPopup(honeypotPopup(honeypot));
-			marker.addTo(honeypotLayer);
-			honeypotMarkers.set(key, marker);
+		function ensureHoneypotMarker(h) {
+			if (!h || h.latitude == null || h.longitude == null) return;
+			const key = hKey(h), ll = [h.latitude, h.longitude];
+			const ex = honeypotMarkers.get(key);
+			if (ex) { ex.setLatLng(ll); updateCounts(); return; }
+			const m = L.circleMarker(ll, { radius: 6, weight: 2, color: "rgba(74,216,224,0.7)", fillColor: "#4ad8e0", fillOpacity: 0.6 });
+			m.bindPopup("<strong>" + esc(h.name) + "</strong><br>" + esc(h.dest_ip) + "<br><em>" + esc(h.label||"") + "</em>");
+			m.addTo(honeypotLayer);
+			honeypotMarkers.set(key, m);
 			updateCounts();
 		}
 
-		function addFeedItem(event) {
-			const item = document.createElement("li");
-			item.className = "feed-item";
-			const sourceLabel = event.src_geo.label || event.src_ip;
-			const destLabel = event.dest_geo.label || event.honeypot.label || event.honeypot.name;
-			item.innerHTML = `
-				<div class="feed-top">
-					<span>${escapeHtml(event.eventid)}</span>
-					<span>${escapeHtml(new Date(event.timestamp).toLocaleTimeString())}</span>
-				</div>
-				<div class="feed-main">
-					<strong>${escapeHtml(sourceLabel)}</strong> (${escapeHtml(event.src_ip)})
-					&rarr;
-					<strong>${escapeHtml(destLabel)}</strong> (${escapeHtml(event.dest_ip)})
-				</div>
-			`;
-			feedEl.prepend(item);
-			while (feedEl.children.length > 12) {
-				feedEl.removeChild(feedEl.lastChild);
-			}
+		function addFeedItem(ev) {
+			const li = document.createElement("li");
+			li.className = "feed-item";
+			const sl = ev.src_geo.label || ev.src_ip;
+			const dl = ev.dest_geo.label || ev.honeypot.label || ev.honeypot.name;
+			li.innerHTML = '<div class="feed-top"><span>' + esc(ev.eventid) + '</span><span>' + esc(new Date(ev.timestamp).toLocaleTimeString()) + '</span></div><div class="feed-main"><strong>' + esc(sl) + '</strong> <span class="feed-arrow">&rarr;</span> <strong>' + esc(dl) + '</strong></div>';
+			feedEl.prepend(li);
+			while (feedEl.children.length > FEED_MAX) feedEl.removeChild(feedEl.lastChild);
 		}
 
-		function renderAttack(event) {
-			ensureHoneypotMarker(event.honeypot);
+		/* ── Render attack with directional animation ── */
+		function renderAttack(ev) {
+			ensureHoneypotMarker(ev.honeypot);
 			totalEvents += 1;
-			updateCounts();
-			addFeedItem(event);
+			addFeedItem(ev);
 
-			const src = [event.src_geo.latitude, event.src_geo.longitude];
-			const dst = [event.dest_geo.latitude, event.dest_geo.longitude];
+			const src = [ev.src_geo.latitude, ev.src_geo.longitude];
+			const dst = [ev.dest_geo.latitude, ev.dest_geo.longitude];
 
-			const line = L.polyline([src, dst], {
-				color: "#ff6b57",
-				weight: 2,
-				opacity: 0.86,
-			}).addTo(attackLayer);
+			/* Color by source type */
+			const lineColor = ev.source === "authlog" ? "#f4b860" : "#ff5c46";
 
-			const pulse = L.circleMarker(src, {
-				radius: 5,
-				weight: 1,
-				color: "#ffe2dc",
-				fillColor: "#ff6b57",
-				fillOpacity: 0.95,
-			}).addTo(attackLayer);
+			/* Source pulse */
+			const pulse = L.circleMarker(src, { radius: 5, weight: 0, fillColor: lineColor, fillOpacity: 0.9 }).addTo(attackLayer);
+			pulse.bindTooltip(esc(ev.src_ip) + "<br>" + esc(ev.src_geo.label || ""));
 
-			line.bindTooltip(`${event.src_ip} → ${event.dest_ip}<br>${event.eventid}`);
-			pulse.bindTooltip(`${event.src_ip}<br>${event.src_geo.label || "Unknown source"}`);
+			/* Traveling dot */
+			const traveler = L.circleMarker(src, { radius: 3, weight: 0, fillColor: "#fff", fillOpacity: 1 }).addTo(attackLayer);
+
+			/* Trail line — starts empty, extends as dot moves */
+			const trail = L.polyline([src], { color: lineColor, weight: 1.8, opacity: 0.7 }).addTo(attackLayer);
+			trail.bindTooltip(esc(ev.src_ip) + " \\u2192 " + esc(ev.dest_ip) + "<br>" + esc(ev.eventid));
 
 			liveLines += 1;
 			updateCounts();
 
-			window.setTimeout(() => {
-				attackLayer.removeLayer(line);
-				attackLayer.removeLayer(pulse);
-				liveLines = Math.max(0, liveLines - 1);
-				updateCounts();
-			}, 15000);
+			/* Phase 1: travel from src to dst (600ms) */
+			const travelDur = 600;
+			const t0 = performance.now();
+
+			function lerp(a, b, t) { return a + (b - a) * t; }
+
+			function animateTravel(now) {
+				const p = Math.min((now - t0) / travelDur, 1);
+				const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; /* easeInOutQuad */
+				const lat = lerp(src[0], dst[0], ease);
+				const lng = lerp(src[1], dst[1], ease);
+				traveler.setLatLng([lat, lng]);
+				trail.setLatLngs([src, [lat, lng]]);
+
+				if (p < 1) {
+					requestAnimationFrame(animateTravel);
+				} else {
+					/* Remove traveler, complete the line */
+					attackLayer.removeLayer(traveler);
+					trail.setLatLngs([src, dst]);
+					impact();
+				}
+			}
+
+			/* Phase 2: impact ring at destination */
+			function impact() {
+				const ring = L.circleMarker(dst, {
+					radius: 3, weight: 2, color: "#4ad8e0", fillColor: "#4ad8e0", fillOpacity: 0.6, opacity: 0.9
+				}).addTo(attackLayer);
+
+				const ringStart = performance.now();
+				const ringDur = 500;
+
+				function animateRing(now) {
+					const p = Math.min((now - ringStart) / ringDur, 1);
+					const r = 3 + 12 * p;
+					const op = 0.9 * (1 - p);
+					ring.setRadius(r);
+					ring.setStyle({ opacity: op, fillOpacity: 0.6 * (1 - p) });
+					if (p < 1) requestAnimationFrame(animateRing);
+					else attackLayer.removeLayer(ring);
+				}
+				requestAnimationFrame(animateRing);
+
+				/* Phase 3: hold then fade out */
+				setTimeout(fadeOut, ATTACK_TTL_MS * 0.2);
+			}
+
+			/* Phase 3: fade out line + source pulse */
+			function fadeOut() {
+				const dur = ATTACK_TTL_MS * 0.8;
+				const t1 = performance.now();
+				function step(now) {
+					const p = Math.min((now - t1) / dur, 1);
+					/* easeOutQuart: fast initial fade, gentle tail */
+					const e = 1 - (1 - Math.pow(1 - p, 4));
+					trail.setStyle({ opacity: 0.7 * e });
+					pulse.setStyle({ fillOpacity: 0.9 * e, opacity: e });
+					if (p < 1) { requestAnimationFrame(step); }
+					else {
+						attackLayer.removeLayer(trail);
+						attackLayer.removeLayer(pulse);
+						liveLines = Math.max(0, liveLines - 1);
+						updateCounts();
+					}
+				}
+				requestAnimationFrame(step);
+			}
+
+			requestAnimationFrame(animateTravel);
 		}
 
+		/* ── Bootstrap & connect ── */
 		async function bootstrap() {
-			const response = await fetch("/api/bootstrap");
-			if (!response.ok) {
-				throw new Error(`Bootstrap failed: ${response.status}`);
-			}
-			const payload = await response.json();
-			(payload.honeypots || []).forEach(ensureHoneypotMarker);
-			(payload.recent_events || []).forEach(renderAttack);
+			const r = await fetch("/api/bootstrap");
+			if (!r.ok) throw new Error("Bootstrap " + r.status);
+			const p = await r.json();
+			(p.honeypots || []).forEach(ensureHoneypotMarker);
+			(p.recent_events || []).forEach(enqueueEvent);
 		}
 
 		function connect() {
 			setStatus("offline", "Connecting");
-			const stream = new EventSource("/events");
-			stream.onopen = () => setStatus("online", "Live");
-			stream.onerror = () => setStatus("offline", "Reconnecting");
-			stream.onmessage = (message) => {
-				const event = JSON.parse(message.data);
-				renderAttack(event);
-			};
+			const s = new EventSource("/events");
+			s.onopen = () => setStatus("online", "Live");
+			s.onerror = () => setStatus("offline", "Reconnecting");
+			s.onmessage = (m) => enqueueEvent(JSON.parse(m.data));
 		}
 
-		bootstrap().then(connect).catch((error) => {
-			console.error(error);
-			setStatus("offline", "Error");
-		});
+		bootstrap().then(connect).catch(e => { console.error(e); setStatus("offline","Error"); });
 	</script>
 </body>
 </html>
@@ -508,10 +537,14 @@ class Honeypot:
 
 
 class GeoLocator:
+	BATCH_URL = "http://ip-api.com/batch?fields=status,country,regionName,city,lat,lon,query"
+	SINGLE_URL = "http://ip-api.com/json/{ip}?fields=status,country,regionName,city,lat,lon,query"
+
 	def __init__(self, cache_file: Path) -> None:
 		self.cache_file = cache_file
 		self.lock = threading.Lock()
 		self.cache = self._load_cache()
+		self._cache_dirty = False
 
 	def _load_cache(self) -> dict[str, dict[str, Any]]:
 		if not self.cache_file.exists():
@@ -522,7 +555,35 @@ class GeoLocator:
 			return {}
 
 	def _save_cache(self) -> None:
-		self.cache_file.write_text(json.dumps(self.cache, indent=2, sort_keys=True), encoding="utf-8")
+		with self.lock:
+			if not self._cache_dirty:
+				return
+			self._cache_dirty = False
+			data = dict(self.cache)
+		try:
+			self.cache_file.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+		except OSError:
+			pass
+
+	def _parse_result(self, payload: dict[str, Any]) -> GeoPoint | None:
+		if payload.get("status") != "success":
+			return None
+		label_bits = [part for part in (payload.get("city"), payload.get("regionName"), payload.get("country")) if part]
+		return GeoPoint(
+			label=", ".join(label_bits) or payload.get("query", ""),
+			latitude=float(payload["lat"]),
+			longitude=float(payload["lon"]),
+			country=payload.get("country", ""),
+			region=payload.get("regionName", ""),
+			city=payload.get("city", ""),
+		)
+
+	def _is_public_ip(self, ip_text: str) -> bool:
+		try:
+			ip_obj = ipaddress.ip_address(ip_text)
+		except ValueError:
+			return False
+		return not (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_multicast or ip_obj.is_reserved)
 
 	def resolve(self, ip_address_text: str) -> GeoPoint | None:
 		with self.lock:
@@ -530,16 +591,11 @@ class GeoLocator:
 			if cached:
 				return GeoPoint(**cached)
 
-		try:
-			ip_obj = ipaddress.ip_address(ip_address_text)
-		except ValueError:
-			return None
-
-		if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_multicast or ip_obj.is_reserved:
+		if not self._is_public_ip(ip_address_text):
 			return None
 
 		request = Request(
-			f"http://ip-api.com/json/{ip_address_text}?fields=status,country,regionName,city,lat,lon,query",
+			self.SINGLE_URL.format(ip=ip_address_text),
 			headers={"User-Agent": "cowrie-attack-map/1.0"},
 		)
 
@@ -549,24 +605,53 @@ class GeoLocator:
 		except (HTTPError, URLError, TimeoutError, json.JSONDecodeError):
 			return None
 
-		if payload.get("status") != "success":
-			return None
-
-		label_bits = [part for part in (payload.get("city"), payload.get("regionName"), payload.get("country")) if part]
-		point = GeoPoint(
-			label=", ".join(label_bits) or ip_address_text,
-			latitude=float(payload["lat"]),
-			longitude=float(payload["lon"]),
-			country=payload.get("country", ""),
-			region=payload.get("regionName", ""),
-			city=payload.get("city", ""),
-		)
-
-		with self.lock:
-			self.cache[ip_address_text] = point.as_dict()
+		point = self._parse_result(payload)
+		if point:
+			with self.lock:
+				self.cache[ip_address_text] = point.as_dict()
+				self._cache_dirty = True
 			self._save_cache()
-
 		return point
+
+	def resolve_batch(self, ip_list: list[str]) -> None:
+		"""Pre-warm cache for a list of IPs using the ip-api.com batch endpoint (up to 100 per call)."""
+		uncached = []
+		with self.lock:
+			for ip in ip_list:
+				if ip not in self.cache and self._is_public_ip(ip):
+					uncached.append(ip)
+
+		if not uncached:
+			return
+
+		# ip-api batch supports up to 100 per request
+		for i in range(0, len(uncached), 100):
+			chunk = uncached[i:i + 100]
+			body = json.dumps(chunk).encode("utf-8")
+			request = Request(
+				self.BATCH_URL,
+				data=body,
+				headers={"User-Agent": "cowrie-attack-map/1.0", "Content-Type": "application/json"},
+				method="POST",
+			)
+			try:
+				with urlopen(request, timeout=10) as response:
+					results = json.loads(response.read().decode("utf-8"))
+			except (HTTPError, URLError, TimeoutError, json.JSONDecodeError):
+				continue
+
+			if not isinstance(results, list):
+				continue
+
+			with self.lock:
+				for result in results:
+					ip_text = result.get("query", "")
+					point = self._parse_result(result)
+					if point and ip_text:
+						self.cache[ip_text] = point.as_dict()
+						self._cache_dirty = True
+
+		self._save_cache()
 
 
 class LokiClient:
@@ -575,7 +660,8 @@ class LokiClient:
 		self.poll_interval_seconds = float(config.get("poll_interval_seconds", 3))
 		self.query_limit = int(config.get("query_limit", 200))
 		self.lookback_seconds = int(config.get("lookback_seconds", 30))
-		self.query = str(config.get("query") or '{job="cowrie"}')
+		self.lag_ns = int(config.get("lag_seconds", 15)) * 1_000_000_000
+		self.query = str(config.get("query") or '{job=~"cowrie|authlog"}')
 		self.timeout = int(config.get("timeout_seconds", 15))
 		self.query_url = self._build_query_url(config)
 		self.auth_header = self._build_auth_header(config)
@@ -686,6 +772,24 @@ class AttackMapApp:
 		self.honeypots: list[Honeypot] = []
 		self.honeypots_lock = threading.Lock()
 
+		# Seen-set for deduplication across lag re-queries: (timestamp_ns, src_ip)
+		self._seen_ts: set[tuple[int, str]] = set()
+		self._seen_ts_lock = threading.Lock()
+
+		# Diagnostic counters
+		self._stats_lock = threading.Lock()
+		self._stats = {
+			"loki_rows_fetched": 0,
+			"loki_polls": 0,
+			"ingested": 0,
+			"dropped_no_src_ip": 0,
+			"dropped_no_honeypot": 0,
+			"dropped_dedupe": 0,
+			"dropped_filter": 0,
+			"dropped_no_geo": 0,
+			"dropped_parse_fail": 0,
+		}
+
 		self._load_honeypots_from_config()
 		self._load_honeypots_from_ip_inventory()
 
@@ -771,6 +875,16 @@ class AttackMapApp:
 			self._register_honeypot(honeypot)
 
 	@staticmethod
+	def _inventory_index_from_text(value: str) -> int | None:
+		match = re.search(r"(?:^|[^0-9])(\d{1,3})(?:[^0-9]|$)", value)
+		if not match:
+			return None
+		try:
+			return int(match.group(1))
+		except ValueError:
+			return None
+
+	@staticmethod
 	def _coerce_float(value: Any) -> float | None:
 		if value in (None, ""):
 			return None
@@ -778,6 +892,32 @@ class AttackMapApp:
 			return float(value)
 		except (TypeError, ValueError):
 			return None
+
+	_AUTHLOG_IP_RE = re.compile(r"(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\s+port\s+\d+")
+	_AUTHLOG_IP_RE_FALLBACK = re.compile(r"\bfrom\s+(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b")
+	_AUTHLOG_EVENT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+		(re.compile(r"Failed password", re.IGNORECASE), "auth.failed_password"),
+		(re.compile(r"Invalid user", re.IGNORECASE), "auth.invalid_user"),
+		(re.compile(r"Accepted\s+(?:password|publickey)", re.IGNORECASE), "auth.accepted"),
+		(re.compile(r"Connection closed.*preauth", re.IGNORECASE), "auth.connection_closed"),
+		(re.compile(r"Disconnected from", re.IGNORECASE), "auth.disconnected"),
+		(re.compile(r"Unable to negotiate", re.IGNORECASE), "auth.negotiate_fail"),
+		(re.compile(r"Bad protocol", re.IGNORECASE), "auth.bad_protocol"),
+	]
+
+	@classmethod
+	def _parse_authlog_line(cls, line: str) -> dict[str, Any] | None:
+		"""Parse a syslog auth.log line into a payload dict with src_ip and eventid."""
+		ip_match = cls._AUTHLOG_IP_RE.search(line) or cls._AUTHLOG_IP_RE_FALLBACK.search(line)
+		if not ip_match:
+			return None
+		src_ip = ip_match.group(1)
+		eventid = "auth.unknown"
+		for pattern, eid in cls._AUTHLOG_EVENT_PATTERNS:
+			if pattern.search(line):
+				eventid = eid
+				break
+		return {"src_ip": src_ip, "eventid": eventid}
 
 	def _find_matching_honeypot(self, *, sensor: str = "", dest_ip: str = "", name: str = "") -> Honeypot | None:
 		with self.honeypots_lock:
@@ -860,32 +1000,95 @@ class AttackMapApp:
 				self.ingest_payload(payload, log_path=log_path)
 
 	def _poll_loki(self) -> None:
-		start_ns = time.time_ns() - (self.loki.lookback_seconds * 1_000_000_000)
+		# Start behind real-time by max(lookback, lag) to catch Alloy-batched late entries
+		start_ns = time.time_ns() - max(self.loki.lookback_seconds * 1_000_000_000, self.loki.lag_ns)
 		while True:
 			end_ns = time.time_ns()
 			try:
-				for labels, line, timestamp_ns in self.loki.fetch(start_ns, end_ns):
-					try:
-						payload = json.loads(line)
-					except json.JSONDecodeError:
-						continue
-					remote_honeypot = {
-						"sensor": labels.get("sensor") or labels.get("host") or payload.get("sensor") or "",
-						"name": labels.get("host") or labels.get("sensor") or payload.get("sensor") or "",
-						"label": labels.get("region") or labels.get("sensor") or labels.get("host") or "",
-						"provider": labels.get("provider") or "",
-						"dest_ip": payload.get("dst_ip") or payload.get("destination_ip") or "",
-					}
-					self.ingest_payload(payload, remote_honeypot=remote_honeypot)
-					start_ns = max(start_ns, timestamp_ns + 1)
+				batch_start_ns = start_ns
+				poll_rows = 0
+				while batch_start_ns <= end_ns:
+					rows = self.loki.fetch(batch_start_ns, end_ns)
+					if not rows:
+						break
+
+					poll_rows += len(rows)
+
+					# Parse all rows — handle both JSON (cowrie) and syslog (authlog)
+					parsed: list[tuple[dict[str, str], dict[str, Any], int, str]] = []
+					parse_fails = 0
+					for labels, line, timestamp_ns in rows:
+						job = labels.get("job", "")
+						if job == "authlog":
+							payload = self._parse_authlog_line(line)
+							if payload is None:
+								parse_fails += 1
+								continue
+							parsed.append((labels, payload, timestamp_ns, "authlog"))
+						else:
+							try:
+								payload = json.loads(line)
+							except json.JSONDecodeError:
+								parse_fails += 1
+								continue
+							parsed.append((labels, payload, timestamp_ns, "cowrie"))
+					if parse_fails:
+						with self._stats_lock:
+							self._stats["dropped_parse_fail"] += parse_fails
+
+					# Deduplicate against seen-set (re-queries overlap due to lag window)
+					new_parsed = []
+					with self._seen_ts_lock:
+						for entry in parsed:
+							ts, src_ip = entry[2], entry[1].get("src_ip") or entry[1].get("source_ip") or ""
+							key = (ts, src_ip)
+							if key not in self._seen_ts:
+								self._seen_ts.add(key)
+								new_parsed.append(entry)
+						# Prune seen-set: drop entries older than lag window + 5s buffer
+						cutoff = end_ns - self.loki.lag_ns - 5_000_000_000
+						self._seen_ts = {k for k in self._seen_ts if k[0] > cutoff}
+					parsed = new_parsed
+
+					# Batch-resolve all unique source IPs at once
+					unique_src_ips = list({pl.get("src_ip") or pl.get("source_ip") or "" for _, pl, _, _ in parsed} - {""})
+					if unique_src_ips:
+						self.geo.resolve_batch(unique_src_ips)
+
+					for labels, payload, timestamp_ns, source in parsed:
+						remote_honeypot = {
+							"sensor": labels.get("sensor") or labels.get("host") or payload.get("sensor") or "",
+							"name": labels.get("host") or labels.get("sensor") or payload.get("sensor") or "",
+							"label": labels.get("region") or labels.get("sensor") or labels.get("host") or "",
+							"provider": labels.get("provider") or "",
+							"dest_ip": payload.get("dst_ip") or payload.get("destination_ip") or "",
+						}
+						self.ingest_payload(payload, remote_honeypot=remote_honeypot, source=source)
+						start_ns = max(start_ns, timestamp_ns + 1)
+
+					if len(rows) < self.loki.query_limit:
+						break
+
+					batch_start_ns = rows[-1][2] + 1
+
+				with self._stats_lock:
+					self._stats["loki_rows_fetched"] += poll_rows
+					self._stats["loki_polls"] += 1
+
+				if poll_rows:
+					with self._stats_lock:
+						s = dict(self._stats)
+					print(f"[poll] rows={poll_rows} ingested={s['ingested']} dropped: no_src={s['dropped_no_src_ip']} no_hp={s['dropped_no_honeypot']} dedup={s['dropped_dedupe']} filter={s['dropped_filter']} no_geo={s['dropped_no_geo']} parse_fail={s['dropped_parse_fail']}")
+
 			except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
 				print(f"Loki poll failed: {exc}")
 
-			start_ns = max(start_ns, end_ns)
+			# Keep window anchored lag_ns behind real-time so Alloy-batched late entries aren't missed
+			start_ns = max(start_ns, end_ns - self.loki.lag_ns)
 			time.sleep(self.loki.poll_interval_seconds)
 
-	def ingest_payload(self, payload: dict[str, Any], *, log_path: str = "", remote_honeypot: dict[str, Any] | None = None) -> bool:
-		event = self._build_event(payload, log_path=log_path, remote_honeypot=remote_honeypot)
+	def ingest_payload(self, payload: dict[str, Any], *, log_path: str = "", remote_honeypot: dict[str, Any] | None = None, source: str = "cowrie") -> bool:
+		event = self._build_event(payload, log_path=log_path, remote_honeypot=remote_honeypot, source=source)
 		if not event:
 			return False
 
@@ -927,6 +1130,17 @@ class AttackMapApp:
 		longitude = self._coerce_float(remote_honeypot.get("longitude"))
 
 		existing = self._find_matching_honeypot(sensor=sensor_name, dest_ip=dest_ip, name=name)
+		if not existing and not dest_ip:
+			for candidate_text in (sensor_name, name, str(payload.get("sensor") or "")):
+				inventory_index = self._inventory_index_from_text(candidate_text)
+				if inventory_index is None:
+					continue
+				existing = self._find_matching_honeypot(name=f"honeypot-{inventory_index:02d}")
+				if existing:
+					dest_ip = existing.dest_ip
+					if not label:
+						label = existing.label
+					break
 		if existing:
 			if latitude is None:
 				latitude = existing.latitude
@@ -968,6 +1182,8 @@ class AttackMapApp:
 
 	def _should_emit(self, src_ip: str, honeypot: Honeypot, eventid: str) -> bool:
 		if self.event_filters and eventid not in self.event_filters:
+			with self._stats_lock:
+				self._stats["dropped_filter"] += 1
 			return False
 
 		key = (src_ip, honeypot.name, eventid)
@@ -975,23 +1191,36 @@ class AttackMapApp:
 		with self.last_seen_lock:
 			previous = self.last_seen.get(key, 0.0)
 			if now - previous < self.dedupe_seconds:
+				with self._stats_lock:
+					self._stats["dropped_dedupe"] += 1
 				return False
 			self.last_seen[key] = now
 		return True
 
-	def _build_event(self, payload: dict[str, Any], *, log_path: str, remote_honeypot: dict[str, Any] | None) -> dict[str, Any] | None:
+	def _build_event(self, payload: dict[str, Any], *, log_path: str, remote_honeypot: dict[str, Any] | None, source: str = "cowrie") -> dict[str, Any] | None:
 		src_ip = str(payload.get("src_ip") or payload.get("source_ip") or "").strip()
 		if not src_ip:
+			with self._stats_lock:
+				self._stats["dropped_no_src_ip"] += 1
 			return None
 
-		eventid = str(payload.get("eventid") or payload.get("event") or "cowrie.unknown")
+		eventid = str(payload.get("eventid") or payload.get("event") or ("auth.unknown" if source == "authlog" else "cowrie.unknown"))
 		honeypot = self._resolve_honeypot(payload, log_path, remote_honeypot)
-		if not honeypot or not self._should_emit(src_ip, honeypot, eventid):
+		if not honeypot:
+			with self._stats_lock:
+				self._stats["dropped_no_honeypot"] += 1
+			return None
+		if not self._should_emit(src_ip, honeypot, eventid):
 			return None
 
 		source_geo = self.geo.resolve(src_ip)
 		if not source_geo:
+			with self._stats_lock:
+				self._stats["dropped_no_geo"] += 1
 			return None
+
+		with self._stats_lock:
+			self._stats["ingested"] += 1
 
 		timestamp = self._normalize_timestamp(payload.get("timestamp"))
 		destination_ip = str(payload.get("dst_ip") or payload.get("destination_ip") or honeypot.dest_ip)
@@ -1004,6 +1233,7 @@ class AttackMapApp:
 			"src_geo": source_geo.as_dict(),
 			"dest_geo": honeypot.as_geo().as_dict(),
 			"honeypot": honeypot.as_dict(),
+			"source": source,
 		}
 
 	@staticmethod
@@ -1037,12 +1267,15 @@ class AttackMapApp:
 		}
 
 	def health_payload(self) -> dict[str, Any]:
+		with self._stats_lock:
+			stats = dict(self._stats)
 		return {
 			"honeypots": len(self.snapshot_honeypots()),
 			"subscribers": len(self.subscribers),
 			"recent_events": len(self.recent_events),
 			"loki_enabled": self.loki.is_configured(),
 			"loki_query_url": self.loki.sanitized_query_url(),
+			"pipeline_stats": stats,
 		}
 
 
